@@ -1,0 +1,56 @@
+x-app: &app
+  build: .
+  environment:
+    MONGO_URI: "mongodb://mongo:27017/?replicaSet=rs0&directConnection=true"
+    REDIS_URL: "redis://redis:6379/0"
+  depends_on:
+    mongo-init:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
+services:
+  mongo:
+    image: mongo:8.0
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ping: 1})"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mongo-init:
+    image: mongo:8.0
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - ./mongo-init.js:/scripts/mongo-init.js:ro
+    entrypoint:
+      - mongosh
+      - "mongodb://mongo:27017/?directConnection=true"
+      - --quiet
+      - --file
+      - /scripts/mongo-init.js
+
+  redis:
+    image: redis:7.4
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  expiracao:
+    <<: *app
+    command: ["python", "expirar_reservas.py"]
+
+volumes:
+  mongo_data:
